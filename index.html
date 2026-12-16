@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ئامادەبوون بە ڕوخسار</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f4f6f9,#0e1217);--surface:light-dark(#fff,#171c23);--text:light-dark(#1d2430,#e6e9ee);
+  --muted:light-dark(#5f6b7d,#98a2b3);--line:light-dark(#e2e6ec,#2a313b);--accent:#1f6feb;
+  --ok:#1a9e5c;--late:#d07a12;--bad:#d23b30;--r:14px}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Noto Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--surface);border-bottom:1px solid var(--line)}
+header b{flex:1;font-size:17px}
+nav{display:flex;gap:4px;padding:6px;background:var(--surface);border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{flex:1 0 auto;border:0;background:none;padding:10px 12px;border-radius:10px;color:var(--muted);min-height:44px;cursor:pointer}
+nav button[aria-selected=true]{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-weight:700}
+main{max-width:900px;margin:0 auto;padding:12px;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.btn{border:0;border-radius:10px;padding:10px 16px;min-height:48px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}
+.btn.sec{background:transparent;border:1px solid var(--line);color:var(--text)}
+.btn.bad{background:transparent;border:1px solid var(--bad);color:var(--bad)}
+.btn:disabled{opacity:.5}
+input,select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:48px;font-size:16px;width:100%}
+label{display:grid;gap:4px;color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 160px}
+.muted{color:var(--muted)}
+.stage{position:relative;border-radius:var(--r);overflow:hidden;background:#000;aspect-ratio:3/4;max-height:72vh;margin:0 auto}
+@media(min-width:700px){.stage{aspect-ratio:4/3}}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mirror{transform:scaleX(-1)}
+.prompt{position:absolute;inset-inline:0;bottom:0;padding:14px;background:linear-gradient(transparent,rgb(0 0 0/.75));color:#fff;font-size:20px;font-weight:700;text-align:center}
+.result{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:#fff;padding:20px}
+.result.show{display:grid}
+.result.ok{background:rgb(26 158 92/.92)}.result.late{background:rgb(208 122 18/.92)}.result.info{background:rgb(31 111 235/.92)}.result.bad{background:rgb(210 59 48/.92)}
+.result .big{font-size:clamp(34px,8vw,60px);font-weight:800;line-height:1.1}
+.result .name{font-size:clamp(24px,6vw,40px);font-weight:700;margin:8px 0}
+.result .time{font-size:clamp(28px,7vw,48px);font-weight:800;direction:ltr}
+.check{width:96px;height:96px;margin:0 auto 8px}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:20px;background:#0b0f14}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:start;padding:9px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:13px}
+.badge{display:inline-block;border:1px solid currentColor;border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600}
+.b-ok{color:var(--ok)}.b-late{color:var(--late)}.b-bad{color:var(--bad)}.b-wait{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.stats div{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;text-align:center}
+.stats b{display:block;font-size:28px}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.thumbs img{width:56px;height:56px;border-radius:8px;object-fit:cover}
+.ltr{direction:ltr;unicode-bidi:isolate}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header><b data-t="title"></b><button class="btn sec" id="langBtn" type="button" style="min-height:40px;padding:6px 12px"></button></header>
+<nav id="nav"></nav>
+<main>
+  <!-- ================= SCAN ================= -->
+  <section id="v-scan">
+    <div class="stage" id="scanStage">
+      <video id="scanVideo" class="mirror" playsinline muted></video>
+      <canvas id="scanCanvas" class="mirror"></canvas>
+      <div class="prompt" id="scanPrompt"></div>
+      <div class="result" id="scanResult"></div>
+      <div class="loading" id="scanLoading"><div><div id="loadTxt"></div><div class="bar"><i id="loadBar"></i></div></div></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="scanStart" type="button" data-t="start_scan"></button>
+      <button class="btn sec" id="flipBtn" type="button" data-t="flip"></button>
+    </div>
+  </section>
+
+  <!-- ================= ENROLL ================= -->
+  <section id="v-enroll" class="hidden">
+    <div class="card">
+      <div class="row">
+        <label><span data-t="name"></span><input id="enName" autocomplete="off"></label>
+        <label><span data-t="group"></span><input id="enGroup" autocomplete="off"></label>
+      </div>
+      <p class="muted" data-t="enroll_hint"></p>
+    </div>
+    <div class="stage">
+      <video id="enVideo" class="mirror" playsinline muted></video>
+      <canvas id="enCanvas" class="mirror"></canvas>
+      <div class="prompt" id="enPrompt"></div>
+    </div>
+    <div class="bar"><i id="enBar"></i></div>
+    <div class="thumbs" id="enThumbs"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="enStart" type="button" data-t="start_enroll"></button>
+      <button class="btn sec" id="enCancel" type="button" data-t="cancel"></button>
+    </div>
+  </section>
+
+  <!-- ================= TODAY ================= -->
+  <section id="v-today" class="hidden">
+    <div class="row card">
+      <label><span data-t="day"></span><input type="date" id="dayPick"></label>
+      <button class="btn sec" id="csvBtn" type="button" data-t="export"></button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="card"><table><thead><tr><th data-t="name"></th><th data-t="group"></th><th data-t="time"></th><th data-t="status"></th></tr></thead><tbody id="dayBody"></tbody></table></div>
+  </section>
+
+  <!-- ================= PEOPLE ================= -->
+  <section id="v-people" class="hidden">
+    <div class="card"><table><thead><tr><th data-t="name"></th><th data-t="group"></th><th data-t="samples"></th><th></th></tr></thead><tbody id="peopleBody"></tbody></table></div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="v-settings" class="hidden">
+    <div class="card" style="display:grid;gap:12px">
+      <label><span data-t="cutoff"></span><input type="time" id="setCutoff"></label>
+      <label><span data-t="strictness"></span>
+        <select id="setStrict"><option value="0.42" data-t="strict_high"></option><option value="0.48" data-t="strict_mid"></option><option value="0.54" data-t="strict_low"></option></select></label>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setLive" style="width:24px;min-height:24px"><span data-t="liveness_opt"></span></label>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setSound" style="width:24px;min-height:24px"><span data-t="sound_opt"></span></label>
+      <label><span data-t="pin_set"></span><input type="password" inputmode="numeric" id="setPin" maxlength="8" placeholder="••••"></label>
+      <button class="btn" id="saveSet" type="button" data-t="save"></button>
+      <p class="muted" data-t="privacy"></p>
+      <button class="btn bad" id="wipeAll" type="button" data-t="wipe"></button>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script>
+{
+"use strict";
+const MODEL_URL="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/";
+
+// ---------------- text ----------------
+const TX={
+ ckb:{dir:"rtl",other:"English",title:"ئامادەبوون بە ڕوخسار",
+  scan:"سکان",enroll:"تۆمارکردن",today:"لیستی ڕۆژ",people:"کەسەکان",settings:"ڕێکخستن",
+  start_scan:"دەستپێکردنی سکان",stop_scan:"وەستاندن",flip:"گۆڕینی کامێرا",
+  loading:"بارکردنی مۆدێلەکانی ناسینەوەی ڕوخسار…",load_fail:"بارکردن سەرنەکەوت. ئینتەرنێت بپشکنە و دووبارە هەوڵبدەرەوە.",
+  cam_fail:"کامێرا ناکرێتەوە. ڕێگە بە کامێرا بدە، و دڵنیابە ناونیشانەکە https:// ـە.",
+  stand:"ڕووبەڕووی کامێرا بوەستە",hello:"سڵاو {name}! چاوەکانت بنوقێنە یان سەرت کەمێک بجوڵێنە",
+  hold:"بوەستە…",unknown:"ئەم ڕوخسارە تۆمار نەکراوە",no_people:"هێشتا کەس تۆمار نەکراوە — بچۆ بۆ تابی «تۆمارکردن»",
+  done:"تەواو ✓",late_done:"تەواو — درەنگ",already:"پێشتر تۆمارکراویت",at:"کاتژمێر",
+  name:"ناو",group:"پۆل / بەش",samples:"وێنە",time:"کات",status:"دۆخ",day:"ڕۆژ",
+  enroll_hint:"ناو بنووسە، پاشان «دەستپێکردن» دابگرە. ڕووبەڕووی کامێرا بوەستە و ڕێنماییەکان جێبەجێ بکە: ڕاست، کەمێک چەپ، کەمێک ڕاست. ڕووناکی باش و بێ چاویلکەی ڕەش.",
+  start_enroll:"دەستپێکردن",cancel:"پاشگەزبوونەوە",need_name:"تکایە ناو بنووسە",
+  p_front:"ڕاستەوخۆ سەیری کامێرا بکە",p_left:"سەرت کەمێک بۆ لای چەپ بسووڕێنە",p_right:"سەرت کەمێک بۆ لای ڕاست بسووڕێنە",p_up:"کەمێک سەرت بەرز بکەرەوە",
+  closer:"نزیکتر ببەوە",one_face:"تەنها یەک کەس با لە وێنەکەدا بێت",
+  saved_person:"{name} تۆمارکرا ✓",dup:"ئەم ڕوخسارە پێشتر بە ناوی «{name}» تۆمارکراوە",
+  present:"ئامادە",late:"درەنگ",absent:"نەهاتوو",waiting:"هێشتا نەهاتووە",
+  export:"داگرتنی Excel (CSV)",del:"سڕینەوە",del_q:"{name} بسڕدرێتەوە؟",
+  cutoff:"کۆتا کاتی هاتن (دوای ئەمە = درەنگ)",strictness:"وردی ناسینەوە",
+  strict_high:"زۆر ورد (هەڵەی کەمتر)",strict_mid:"مامناوەند (پێشنیارکراو)",strict_low:"نەرم (ئاسانتر دەناسێتەوە)",
+  liveness_opt:"پشکنینی زیندوویی (چاو نوقاندن یان جووڵەی سەر — ڕێگری لە وێنە)",sound_opt:"دەنگی تەواوبوون",
+  pin_set:"PIN بۆ پاراستنی ڕێکخستن و لیستەکان (بەتاڵ = بێ PIN)",pin_ask:"PIN بنووسە",pin_wrong:"PIN هەڵەیە",
+  save:"پاشەکەوتکردن",saved:"پاشەکەوت کرا",
+  privacy:"هەموو زانیارییەکان تەنها لەسەر ئەم ئامێرە هەڵدەگیرێن و بۆ هیچ شوێنێک نانێردرێن. وێنەی ڕوخسار هەڵناگیرێت — تەنها کۆدی ژمارەیی ڕوخسار.",
+  wipe:"سڕینەوەی هەموو زانیارییەکان",wipe_q:"هەموو کەس و تۆمارەکان بسڕدرێنەوە؟ ناگەڕێتەوە.",
+  spoof_wait:"ناتوانرێت دڵنیا ببینەوە کە کەسێکی زیندووە — دووبارە هەوڵبدەرەوە",
+ },
+ en:{dir:"ltr",other:"کوردی",title:"Face Attendance",
+  scan:"Scan",enroll:"Enroll",today:"Day list",people:"People",settings:"Settings",
+  start_scan:"Start scanning",stop_scan:"Stop",flip:"Switch camera",
+  loading:"Loading face recognition models…",load_fail:"Loading failed. Check the internet connection and try again.",
+  cam_fail:"Cannot open the camera. Allow camera access and make sure the address starts with https://.",
+  stand:"Stand in front of the camera",hello:"Hello {name}! Blink or move your head slightly",
+  hold:"Hold still…",unknown:"This face is not enrolled",no_people:"Nobody enrolled yet — open the Enroll tab",
+  done:"Done ✓",late_done:"Done — late",already:"Already checked in",at:"at",
+  name:"Name",group:"Class / group",samples:"Samples",time:"Time",status:"Status",day:"Day",
+  enroll_hint:"Type the name, press Start, face the camera and follow the prompts: straight, a little left, a little right. Good light, no sunglasses.",
+  start_enroll:"Start",cancel:"Cancel",need_name:"Please type a name",
+  p_front:"Look straight at the camera",p_left:"Turn your head slightly left",p_right:"Turn your head slightly right",p_up:"Lift your chin a little",
+  closer:"Come closer",one_face:"Only one person in the picture",
+  saved_person:"{name} enrolled ✓",dup:"This face is already enrolled as “{name}”",
+  present:"Present",late:"Late",absent:"Absent",waiting:"Not arrived yet",
+  export:"Download Excel (CSV)",del:"Delete",del_q:"Delete {name}?",
+  cutoff:"Check-in cutoff (after this = late)",strictness:"Recognition strictness",
+  strict_high:"Strict (fewest mistakes)",strict_mid:"Balanced (recommended)",strict_low:"Relaxed (recognises more easily)",
+  liveness_opt:"Liveness check (blink or head movement — blocks photos)",sound_opt:"Success sound",
+  pin_set:"PIN to protect settings and lists (empty = no PIN)",pin_ask:"Enter PIN",pin_wrong:"Wrong PIN",
+  save:"Save",saved:"Saved",
+  privacy:"All data stays on this device only and is never sent anywhere. No face photos are stored — only numeric face codes.",
+  wipe:"Delete all data",wipe_q:"Delete all people and records? This cannot be undone.",
+  spoof_wait:"Could not confirm a live person — please try again",
+ }};
+let lang="ckb";
+const t=(k,o={})=>(TX[lang][k]??TX.en[k]??k).replace(/\{(\w+)\}/g,(_,x)=>o[x]??"");
+const $=(id)=>document.getElementById(id);
+
+// ---------------- storage (this device only) ----------------
+const KEY="faceAttendance.v1";
+let D={people:[],logs:{},settings:{cutoff:"08:15",threshold:0.48,liveness:true,sound:true,pinHash:""},lang:"ckb"};
+function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x,settings:{...D.settings,...x.settings}}}catch{}lang=D.lang||"ckb"}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert("Storage full / تۆمارکردن سەرنەکەوت")}}
+const pad=(n)=>String(n).padStart(2,"0");
+const dayKey=(d=new Date())=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const hhmm=(d)=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("fa|"+s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+
+// ---------------- models ----------------
+let modelsReady=null;
+function loadModels(){
+  if(modelsReady)return modelsReady;
+  const nets=[faceapi.nets.tinyFaceDetector,faceapi.nets.ssdMobilenetv1,faceapi.nets.faceLandmark68Net,faceapi.nets.faceRecognitionNet];
+  let done=0;$("loadTxt").textContent=t("loading");
+  modelsReady=Promise.all(nets.map(n=>n.loadFromUri(MODEL_URL).then(()=>{done++;$("loadBar").style.width=`${done/nets.length*100}%`})))
+    .catch(e=>{modelsReady=null;throw e});
+  return modelsReady;
+}
+
+// ---------------- camera ----------------
+let facing="user";
+async function openCam(video){
+  if(video.srcObject)video.srcObject.getTracks().forEach(tr=>tr.stop());
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:960}},audio:false});
+  video.srcObject=stream;await video.play();
+  video.classList.toggle("mirror",facing==="user");
+  video.nextElementSibling.classList.toggle("mirror",facing==="user");
+}
+function closeCam(video){if(video.srcObject){video.srcObject.getTracks().forEach(tr=>tr.stop());video.srcObject=null}}
+
+function draw(canvas,video,res,color){
+  canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  const c=canvas.getContext("2d");c.clearRect(0,0,canvas.width,canvas.height);
+  if(!res)return;
+  const b=res.detection.box;c.lineWidth=Math.max(3,canvas.width/200);c.strokeStyle=color;
+  c.beginPath();c.roundRect?c.roundRect(b.x,b.y,b.width,b.height,16):c.rect(b.x,b.y,b.width,b.height);c.stroke();
+}
+async function detect(video,accurate){
+  const opt=accurate?new faceapi.SsdMobilenetv1Options({minConfidence:0.6}):new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.5});
+  const all=await faceapi.detectAllFaces(video,opt).withFaceLandmarks().withFaceDescriptors();
+  all.sort((a,b)=>b.detection.box.area-a.detection.box.area);
+  return all;
+}
+
+// ---------------- matching ----------------
+function dist(a,b){let s=0;for(let i=0;i<128;i++){const d=a[i]-b[i];s+=d*d}return Math.sqrt(s)}
+function match(desc,excludeId){
+  let best=null,bd=9,second=9;
+  for(const p of D.people){
+    if(p.id===excludeId)continue;
+    let m=9;for(const s of p.d){const x=dist(desc,s);if(x<m)m=x}
+    if(m<bd){second=bd;bd=m;best=p}else if(m<second)second=m;
+  }
+  return {person:best,d:bd,second};
+}
+// liveness cues from 68 landmarks
+function ear(eye){const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);return (d(eye[1],eye[5])+d(eye[2],eye[4]))/(2*d(eye[0],eye[3]))}
+function cues(lm){
+  const L=lm.getLeftEye(),R=lm.getRightEye(),n=lm.getNose()[3];
+  const lc={x:L.reduce((s,p)=>s+p.x,0)/6,y:L.reduce((s,p)=>s+p.y,0)/6},rc={x:R.reduce((s,p)=>s+p.x,0)/6,y:R.reduce((s,p)=>s+p.y,0)/6};
+  const eyeDist=Math.hypot(lc.x-rc.x,lc.y-rc.y)||1;
+  return {ear:(ear(L)+ear(R))/2,yaw:(n.x-(lc.x+rc.x)/2)/eyeDist,eyeDist};
+}
+
+// ---------------- sound ----------------
+function beep(ok=true){
+  if(!D.settings.sound)return;
+  try{const ac=new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();
+    o.connect(g);g.connect(ac.destination);o.type="sine";
+    o.frequency.setValueAtTime(ok?880:300,ac.currentTime);if(ok)o.frequency.setValueAtTime(1320,ac.currentTime+.12);
+    g.gain.setValueAtTime(.25,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.35);o.start();o.stop(ac.currentTime+.36)}catch{}
+}
+
+// ================= SCAN =================
+let scanning=false,cand=null,cooldown={},resultUntil=0;
+function resetCand(){cand=null}
+function showResult(kind,lines,ms=3500){
+  const el=$("scanResult");el.className=`result show ${kind}`;el.replaceChildren();
+  const box=document.createElement("div");
+  if(kind==="ok"||kind==="late"){box.innerHTML='<svg class="check" viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="none" stroke="#fff" stroke-width="6"/><path d="M28 50l14 14 26-30" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
+  lines.forEach(([cls,txt])=>{const d=document.createElement("div");d.className=cls;d.textContent=txt;box.append(d)});
+  el.append(box);resultUntil=Date.now()+ms;
+  setTimeout(()=>{if(Date.now()>=resultUntil)el.className="result"},ms);
+}
+function checkIn(p){
+  const now=new Date(),k=dayKey(now);D.logs[k]=D.logs[k]||[];
+  const prev=D.logs[k].find(x=>x.id===p.id);
+  cooldown[p.id]=Date.now()+15000;
+  if(prev){beep(true);showResult("info",[["big",t("already")],["name",p.name],["time",`${t("at")} ${prev.t}`]]);return}
+  const [ch,cm]=D.settings.cutoff.split(":").map(Number);
+  const late=now.getHours()*60+now.getMinutes()>ch*60+cm;
+  D.logs[k].push({id:p.id,t:hhmm(now),late});save();beep(true);
+  showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`]]);
+}
+async function scanLoop(){
+  const v=$("scanVideo"),cv=$("scanCanvas");
+  while(scanning){
+    if(v.readyState<2||Date.now()<resultUntil){await sleep(150);continue}
+    let faces=[];try{faces=await detect(v,false)}catch{}
+    const f=faces[0];
+    if(!D.people.length){setPrompt(t("no_people"));draw(cv,v,f,"#fff");await sleep(400);continue}
+    if(!f){draw(cv,v,null);setPrompt(t("stand"));if(cand&&Date.now()-cand.last>1500)resetCand();await sleep(120);continue}
+    const c=cues(f.landmarks);
+    if(c.eyeDist<v.videoWidth*0.06){draw(cv,v,f,"#ffd24d");setPrompt(t("closer"));await sleep(120);continue}
+    const m=match(f.descriptor);
+    const th=D.settings.threshold;
+    const known=m.person&&m.d<th&&(m.second-m.d>0.05||m.second===9);
+    if(!known){
+      draw(cv,v,f,"#ff6b5e");
+      cand=(cand&&cand.id==="?")?{...cand,n:cand.n+1,last:Date.now()}:{id:"?",n:1,last:Date.now()};
+      setPrompt(cand.n>=4?t("unknown"):t("hold"));await sleep(120);continue;
+    }
+    const p=m.person;
+    if(cooldown[p.id]&&Date.now()<cooldown[p.id]){draw(cv,v,f,"#3fdc8a");await sleep(300);continue}
+    if(!cand||cand.id!==p.id)cand={id:p.id,n:0,first:Date.now(),open:false,blink:false,ymin:9,ymax:-9};
+    cand.n++;cand.last=Date.now();
+    if(c.ear>0.27)cand.open=true;
+    if(cand.open&&c.ear<0.21)cand.blink=true;
+    cand.ymin=Math.min(cand.ymin,c.yaw);cand.ymax=Math.max(cand.ymax,c.yaw);
+    const moved=cand.ymax-cand.ymin>0.14;
+    draw(cv,v,f,"#3fdc8a");
+    const live=!D.settings.liveness||cand.blink||moved;
+    if(cand.n>=3&&live){checkIn(p);resetCand();setPrompt("")}
+    else if(D.settings.liveness&&Date.now()-cand.first>9000){showResult("bad",[["big","!"],["name",t("spoof_wait")]],2500);beep(false);resetCand()}
+    else setPrompt(t("hello",{name:p.name}));
+    await sleep(80);
+  }
+}
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+const setPrompt=(s)=>{$("scanPrompt").textContent=s};
+
+async function startScan(){
+  if(scanning){scanning=false;closeCam($("scanVideo"));$("scanStart").textContent=t("start_scan");setPrompt("");return}
+  $("scanLoading").classList.remove("hidden");
+  try{await loadModels()}catch{$("loadTxt").textContent=t("load_fail");return}
+  try{await openCam($("scanVideo"))}catch{$("loadTxt").textContent=t("cam_fail");return}
+  $("scanLoading").classList.add("hidden");
+  scanning=true;$("scanStart").textContent=t("stop_scan");
+  try{await navigator.wakeLock?.request("screen")}catch{}
+  scanLoop();
+}
+
+// ================= ENROLL =================
+let enrolling=false;
+const STEPS=[["p_front",3],["p_left",2],["p_right",2],["p_up",1]];
+async function startEnroll(){
+  const name=$("enName").value.trim();
+  if(!name){$("enPrompt").textContent=t("need_name");$("enName").focus();return}
+  $("enStart").disabled=true;$("enPrompt").textContent=t("loading");
+  try{await loadModels();await openCam($("enVideo"))}catch{$("enPrompt").textContent=t("cam_fail");$("enStart").disabled=false;return}
+  enrolling=true;$("enThumbs").replaceChildren();
+  const v=$("enVideo"),cv=$("enCanvas"),descs=[];let total=STEPS.reduce((s,x)=>s+x[1],0),got=0;
+  let baseYaw=null;
+  for(const [prompt,count] of STEPS){
+    let n=0;
+    while(enrolling&&n<count){
+      $("enPrompt").textContent=t(prompt);
+      let faces=[];try{faces=await detect(v,true)}catch{}
+      if(faces.length!==1){draw(cv,v,faces[0],"#ff6b5e");if(faces.length>1)$("enPrompt").textContent=t("one_face");await sleep(200);continue}
+      const f=faces[0],c=cues(f.landmarks);
+      if(c.eyeDist<v.videoWidth*0.09){draw(cv,v,f,"#ffd24d");$("enPrompt").textContent=t("closer");await sleep(200);continue}
+      if(prompt==="p_front"){if(Math.abs(c.yaw)>0.12){draw(cv,v,f,"#ffd24d");await sleep(150);continue}baseYaw=baseYaw??c.yaw}
+      if((prompt==="p_left"||prompt==="p_right")&&Math.abs(c.yaw-(baseYaw??0))<0.12){draw(cv,v,f,"#ffd24d");await sleep(150);continue}
+      if(descs.length&&dist(descs[0],f.descriptor)>0.6){draw(cv,v,f,"#ff6b5e");await sleep(200);continue} // different person?
+      draw(cv,v,f,"#3fdc8a");
+      descs.push(Array.from(f.descriptor,x=>+x.toFixed(5)));n++;got++;
+      $("enBar").style.width=`${got/total*100}%`;
+      const th=document.createElement("canvas");th.width=th.height=112;const b=f.detection.box;
+      th.getContext("2d").drawImage(v,b.x,b.y,b.width,b.height,0,0,112,112);
+      const img=document.createElement("img");img.src=th.toDataURL("image/jpeg",.6);img.alt="";$("enThumbs").append(img);
+      await sleep(450);
+    }
+    if(!enrolling)break;
+  }
+  if(enrolling&&descs.length===total){
+    const dup=match(descs[0]);
+    if(dup.person&&dup.d<0.4){$("enPrompt").textContent=t("dup",{name:dup.person.name})}
+    else{D.people.push({id:uid(),name,group:$("enGroup").value.trim(),d:descs,created:Date.now()});save();
+      $("enPrompt").textContent=t("saved_person",{name});$("enName").value="";beep(true)}
+  }
+  enrolling=false;$("enStart").disabled=false;closeCam(v);
+  setTimeout(()=>$("enThumbs").replaceChildren(),4000);
+}
+
+// ================= DAY LIST / PEOPLE / SETTINGS =================
+function renderDay(){
+  const k=$("dayPick").value||dayKey();const logs=D.logs[k]||[];
+  const isToday=k===dayKey();const [ch,cm]=D.settings.cutoff.split(":").map(Number);const now=new Date();
+  const past=!isToday||now.getHours()*60+now.getMinutes()>ch*60+cm;
+  const rows=D.people.map(p=>{const l=logs.find(x=>x.id===p.id);return {p,l,st:l?(l.late?"late":"present"):(past?"absent":"waiting")}})
+    .sort((a,b)=>(a.l?.t||"99")<(b.l?.t||"99")?-1:1);
+  const cnt={present:0,late:0,absent:0,waiting:0};rows.forEach(r=>cnt[r.st]++);
+  $("stats").replaceChildren(...[["present","b-ok"],["late","b-late"],[past?"absent":"waiting",past?"b-bad":"b-wait"]].map(([k2,c])=>{
+    const d=document.createElement("div");const b=document.createElement("b");b.className=c;b.textContent=cnt[k2];d.append(b,t(k2));return d}));
+  const cls={present:"b-ok",late:"b-late",absent:"b-bad",waiting:"b-wait"};
+  $("dayBody").replaceChildren(...rows.map(r=>{const tr=document.createElement("tr");
+    [r.p.name,r.p.group||"—",r.l?r.l.t:"—"].forEach((x,i)=>{const td=document.createElement("td");td.textContent=x;if(i===2)td.className="ltr";tr.append(td)});
+    const td=document.createElement("td");const s=document.createElement("span");s.className=`badge ${cls[r.st]}`;s.textContent=t(r.st);td.append(s);tr.append(td);return tr}));
+  $("csvBtn").onclick=()=>{
+    const esc=(x)=>`"${String(x).replace(/"/g,'""')}"`;
+    const csv="﻿"+[[t("name"),t("group"),t("time"),t("status")].map(esc).join(","),...rows.map(r=>[r.p.name,r.p.group,r.l?r.l.t:"",t(r.st)].map(esc).join(","))].join("\r\n");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=`attendance-${k}.csv`;a.click();
+  };
+}
+function renderPeople(){
+  $("peopleBody").replaceChildren(...D.people.map(p=>{const tr=document.createElement("tr");
+    [p.name,p.group||"—",p.d.length].forEach(x=>{const td=document.createElement("td");td.textContent=x;tr.append(td)});
+    const td=document.createElement("td");const b=document.createElement("button");b.className="btn bad";b.style.minHeight="40px";b.textContent=t("del");
+    b.onclick=()=>{if(confirm(t("del_q",{name:p.name}))){D.people=D.people.filter(x=>x.id!==p.id);save();renderPeople()}};td.append(b);tr.append(td);return tr}));
+}
+function renderSettings(){
+  $("setCutoff").value=D.settings.cutoff;$("setStrict").value=String(D.settings.threshold);
+  $("setLive").checked=D.settings.liveness;$("setSound").checked=D.settings.sound;$("setPin").value="";
+}
+$("saveSet").onclick=async()=>{
+  D.settings.cutoff=$("setCutoff").value||"08:15";D.settings.threshold=+$("setStrict").value;
+  D.settings.liveness=$("setLive").checked;D.settings.sound=$("setSound").checked;
+  const pin=$("setPin").value.trim();if(pin)D.settings.pinHash=await sha(pin);
+  save();$("saveSet").textContent=t("saved");setTimeout(()=>$("saveSet").textContent=t("save"),1500);
+};
+$("wipeAll").onclick=()=>{if(confirm(t("wipe_q"))){D.people=[];D.logs={};save();renderPeople()}};
+
+// ================= navigation & language =================
+const TABS=["scan","enroll","today","people","settings"];let tab="scan",unlocked=false;
+async function go(k){
+  if(k!=="scan"&&D.settings.pinHash&&!unlocked){
+    const pin=prompt(t("pin_ask"));if(pin===null)return;
+    if(await sha(pin)!==D.settings.pinHash){alert(t("pin_wrong"));return}unlocked=true;
+  }
+  if(k==="scan")unlocked=false;
+  if(k!=="scan"&&scanning)startScan(); // stop scanning when leaving
+  if(k!=="enroll"){enrolling=false;closeCam($("enVideo"))}
+  tab=k;TABS.forEach(x=>$(`v-${x}`).classList.toggle("hidden",x!==k));
+  if(k==="today"){if(!$("dayPick").value)$("dayPick").value=dayKey();renderDay()}
+  if(k==="people")renderPeople();if(k==="settings")renderSettings();
+  renderNav();
+}
+function renderNav(){
+  $("nav").replaceChildren(...TABS.map(k=>{const b=document.createElement("button");b.type="button";b.textContent=t(k);
+    b.setAttribute("aria-selected",String(k===tab));b.onclick=()=>go(k);return b}));
+}
+function applyLang(){
+  document.documentElement.lang=lang;document.documentElement.dir=TX[lang].dir;document.title=t("title");
+  document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
+  $("langBtn").textContent=TX[lang].other;$("scanStart").textContent=t(scanning?"stop_scan":"start_scan");
+  $("loadTxt").textContent=t("loading");renderNav();if(tab==="today")renderDay();
+}
+$("langBtn").onclick=()=>{lang=lang==="ckb"?"en":"ckb";D.lang=lang;save();applyLang()};
+$("scanStart").onclick=startScan;
+$("flipBtn").onclick=async()=>{facing=facing==="user"?"environment":"user";if(scanning){try{await openCam($("scanVideo"))}catch{}}};
+$("enStart").onclick=startEnroll;
+$("enCancel").onclick=()=>{enrolling=false;closeCam($("enVideo"));$("enStart").disabled=false;$("enPrompt").textContent=""};
+$("dayPick").onchange=renderDay;
+
+load();applyLang();
+if(typeof faceapi==="undefined"){$("loadTxt").textContent=t("load_fail")}
+else loadModels().then(()=>{$("loadTxt").textContent="✓"}).catch(()=>{$("loadTxt").textContent=t("load_fail")});
+}
+</script>
+</body>
+</html>

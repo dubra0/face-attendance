@@ -277,30 +277,40 @@ function showResult(kind,lines,ms=3500){
   if(kind==="ok"||kind==="late"){box.innerHTML='<svg class="check" viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="none" stroke="#fff" stroke-width="6"/><path d="M28 50l14 14 26-30" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
   lines.forEach(([cls,txt])=>{const d=document.createElement("div");d.className=cls;d.textContent=txt;box.append(d)});
   el.append(box);resultUntil=Date.now()+ms;
-  setTimeout(()=>{if(Date.now()>=resultUntil)el.className="result"},ms);
 }
+// The scan loop hides the result itself once its time is up, so scanning always
+// continues for the next person without anyone touching the screen.
+function hideResultIfDone(){const el=$("scanResult");if(el.classList.contains("show")&&Date.now()>=resultUntil){el.className="result";setPrompt(t("stand"))}}
 function checkIn(p){
   const now=new Date(),k=dayKey(now);D.logs[k]=D.logs[k]||[];
   const prev=D.logs[k].find(x=>x.id===p.id);
   cooldown[p.id]=Date.now()+15000;
-  if(prev){beep(true);showResult("info",[["big",t("already")],["name",p.name],["time",`${t("at")} ${prev.t}`]]);return}
+  if(prev){beep(true);showResult("info",[["big",t("already")],["name",p.name],["time",`${t("at")} ${prev.t}`]],2000);return}
   const [ch,cm]=D.settings.cutoff.split(":").map(Number);
   const late=now.getHours()*60+now.getMinutes()>ch*60+cm;
   D.logs[k].push({id:p.id,t:hhmm(now),late});save();beep(true);
-  showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`]]);
+  showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`]],2500);
 }
 async function scanLoop(){
   const v=$("scanVideo"),cv=$("scanCanvas");
   while(scanning){
-    if(v.readyState<2||Date.now()<resultUntil){await sleep(150);continue}
+    hideResultIfDone();
+    if(v.paused&&v.srcObject){try{await v.play()}catch{}}
+    if(v.readyState<2||Date.now()<resultUntil){await sleep(100);continue}
     let faces=[];try{faces=await detect(v,false)}catch{}
-    const f=faces[0];
-    if(!D.people.length){setPrompt(t("no_people"));draw(cv,v,f,"#fff");await sleep(400);continue}
-    if(!f){draw(cv,v,null);setPrompt(t("stand"));if(cand&&Date.now()-cand.last>1500)resetCand();await sleep(120);continue}
+    if(!D.people.length){setPrompt(t("no_people"));draw(cv,v,faces[0],"#fff");await sleep(400);continue}
+    // Skip a person who was just checked in and is still standing there, so the next person gets scanned.
+    const th=D.settings.threshold;
+    let f=null,m=null;
+    for(const x of faces.slice(0,4)){
+      const mx=match(x.descriptor);
+      const ok=mx.person&&mx.d<th&&(mx.second-mx.d>0.05||mx.second===9);
+      if(ok&&cooldown[mx.person.id]&&Date.now()<cooldown[mx.person.id])continue;
+      f=x;m=mx;break;
+    }
+    if(!f){draw(cv,v,faces[0]||null,"#3fdc8a");setPrompt(t("stand"));if(cand&&Date.now()-cand.last>1500)resetCand();await sleep(120);continue}
     const c=cues(f.landmarks);
     if(c.eyeDist<v.videoWidth*0.06){draw(cv,v,f,"#ffd24d");setPrompt(t("closer"));await sleep(120);continue}
-    const m=match(f.descriptor);
-    const th=D.settings.threshold;
     const known=m.person&&m.d<th&&(m.second-m.d>0.05||m.second===9);
     if(!known){
       draw(cv,v,f,"#ff6b5e");
@@ -308,7 +318,6 @@ async function scanLoop(){
       setPrompt(cand.n>=4?t("unknown"):t("hold"));await sleep(120);continue;
     }
     const p=m.person;
-    if(cooldown[p.id]&&Date.now()<cooldown[p.id]){draw(cv,v,f,"#3fdc8a");await sleep(300);continue}
     // Recognised in 2 consecutive frames → done immediately (no blink / head-move step).
     if(!cand||cand.id!==p.id)cand={id:p.id,n:0};
     cand.n++;cand.last=Date.now();
@@ -446,7 +455,19 @@ $("dayPick").onchange=renderDay;
 
 load();applyLang();
 if(typeof faceapi==="undefined"){$("loadTxt").textContent=t("load_fail")}
-else loadModels().then(()=>{$("loadTxt").textContent="✓"}).catch(()=>{$("loadTxt").textContent=t("load_fail")});
+else loadModels().then(()=>{
+  $("loadTxt").textContent="✓";
+  // Kiosk mode: start scanning by itself when people are enrolled (browser may still ask for camera once).
+  if(D.people.length&&tab==="scan"&&!scanning)startScan();
+}).catch(()=>{$("loadTxt").textContent=t("load_fail")});
+// Screen turned off / app switched: keep the camera running when it comes back.
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState!=="visible"||!scanning)return;
+  const v=$("scanVideo");
+  const live=v.srcObject&&v.srcObject.getVideoTracks().some(tr=>tr.readyState==="live");
+  if(!live){try{await openCam(v)}catch{}}
+  try{await navigator.wakeLock?.request("screen")}catch{}
+});
 }
 </script>
 </body>

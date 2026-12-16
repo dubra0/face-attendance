@@ -123,7 +123,8 @@ th{color:var(--muted);font-size:13px}
       <label><span data-t="strictness"></span>
         <select id="setStrict"><option value="0.42" data-t="strict_high"></option><option value="0.48" data-t="strict_mid"></option><option value="0.54" data-t="strict_low"></option></select></label>
       <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setSound" style="width:24px;min-height:24px"><span data-t="sound_opt"></span></label>
-      <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setBeard" style="width:24px;min-height:24px"><span data-t="beard_opt"></span></label>
+      <label><span data-t="beard_opt"></span>
+        <select id="setBeard"><option value="strict" data-t="beard_strict"></option><option value="normal" data-t="beard_normal"></option><option value="off" data-t="beard_off"></option></select></label>
       <label><span data-t="pin_set"></span><input type="password" inputmode="numeric" id="setPin" maxlength="8" placeholder="••••"></label>
       <button class="btn" id="saveSet" type="button" data-t="save"></button>
       <p class="muted" data-t="privacy"></p>
@@ -159,7 +160,8 @@ const TX={
   cutoff:"کۆتا کاتی هاتن (دوای ئەمە = درەنگ)",strictness:"وردی ناسینەوە",
   strict_high:"زۆر ورد (هەڵەی کەمتر)",strict_mid:"مامناوەند (پێشنیارکراو)",strict_low:"نەرم (ئاسانتر دەناسێتەوە)",
   liveness_opt:"پشکنینی زیندوویی (چاو نوقاندن یان جووڵەی سەر — ڕێگری لە وێنە)",sound_opt:"دەنگی تەواوبوون",
-  beard:"ڕیشی هەیە",beard_col:"ڕیش",beard_opt:"دۆزینەوەی ڕیش (تاقیکاری — لەوانەیە هەندێک جار هەڵە بکات)",
+  beard:"ڕیشی هەیە",beard_col:"ڕیش",beard_opt:"دۆزینەوەی ڕیش",
+  beard_strict:"زۆر ورد — تەنها ڕیشی تەواو (پێشنیارکراو)",beard_normal:"ئاسایی — ڕیشی چەناگەش دەژمێرێت",beard_off:"کوژاوە",
   pin_set:"PIN بۆ پاراستنی ڕێکخستن و لیستەکان (بەتاڵ = بێ PIN)",pin_ask:"PIN بنووسە",pin_wrong:"PIN هەڵەیە",
   save:"پاشەکەوتکردن",saved:"پاشەکەوت کرا",
   privacy:"هەموو زانیارییەکان تەنها لەسەر ئەم ئامێرە هەڵدەگیرێن و بۆ هیچ شوێنێک نانێردرێن. وێنەی ڕوخسار هەڵناگیرێت — تەنها کۆدی ژمارەیی ڕوخسار.",
@@ -185,7 +187,8 @@ const TX={
   cutoff:"Check-in cutoff (after this = late)",strictness:"Recognition strictness",
   strict_high:"Strict (fewest mistakes)",strict_mid:"Balanced (recommended)",strict_low:"Relaxed (recognises more easily)",
   liveness_opt:"Liveness check (blink or head movement — blocks photos)",sound_opt:"Success sound",
-  beard:"Has a beard",beard_col:"Beard",beard_opt:"Beard detection (experimental — may sometimes be wrong)",
+  beard:"Has a beard",beard_col:"Beard",beard_opt:"Beard detection",
+  beard_strict:"Strict — full beard only (recommended)",beard_normal:"Normal — chin beard also counts",beard_off:"Off",
   pin_set:"PIN to protect settings and lists (empty = no PIN)",pin_ask:"Enter PIN",pin_wrong:"Wrong PIN",
   save:"Save",saved:"Saved",
   privacy:"All data stays on this device only and is never sent anywhere. No face photos are stored — only numeric face codes.",
@@ -198,7 +201,7 @@ const $=(id)=>document.getElementById(id);
 
 // ---------------- storage (this device only) ----------------
 const KEY="faceAttendance.v1";
-let D={people:[],logs:{},settings:{cutoff:"08:15",threshold:0.48,liveness:true,sound:true,beard:true,pinHash:""},lang:"ckb"};
+let D={people:[],logs:{},settings:{cutoff:"08:15",threshold:0.48,liveness:true,sound:true,beardMode:"strict",pinHash:""},lang:"ckb"};
 function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x,settings:{...D.settings,...x.settings}}}catch{}lang=D.lang||"ckb"}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert("Storage full / تۆمارکردن سەرنەکەوت")}}
 const pad=(n)=>String(n).padStart(2,"0");
@@ -297,51 +300,58 @@ function checkIn(p,beard){
   showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`],...beardLine],2500);
 }
 
-// ---------------- beard detection (experimental heuristic) ----------------
-// face-api has no beard model, so this compares the chin/jaw area and the upper lip
-// with the person's own cheeks: a beard makes the lower face darker and more textured
-// than the cheeks. Comparing with the same face's cheeks works across skin tones,
-// but strong shadows, a dark scarf or low light can still cause mistakes.
+// ---------------- beard detection (heuristic, strict) ----------------
+// face-api has no beard model. A beard covers the chin AND the sides of the jaw;
+// a moustache only covers the upper lip, so the upper lip is ignored completely.
+// Each lower-face patch is compared with the cheek on the same side (works across
+// skin tones and side lighting). A patch counts as beard only if it is clearly darker
+// AND rougher (hair texture) than the cheek — smooth shadows do not count.
+// Strict mode needs chin + both jaw sides; normal mode needs chin + one side.
+// Returns true / false, or null when the face is too far, turned or too dark to judge.
 const beardCanvas=document.createElement("canvas");
-function regionStats(img,W,H,inside){
-  let n=0,sy=0,sg=0;
-  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
-    if(!inside(x,y))continue;
-    const i=(y*W+x)*4,Y=(p)=>0.299*img[p]+0.587*img[p+1]+0.114*img[p+2];
-    const c=Y(i);sy+=c;sg+=Math.abs(c-Y(i+4))+Math.abs(c-Y(i+W*4));n++;
-  }
-  return n>20?{y:sy/n,g:sg/n}:null;
+function circleStats(img,W,H,c,r){
+  let n=0,sy=0,sg=0;const Y=(p)=>0.299*img[p]+0.587*img[p+1]+0.114*img[p+2];
+  for(let y=Math.max(1,Math.floor(c.y-r));y<Math.min(H-1,Math.ceil(c.y+r));y++)
+    for(let x=Math.max(1,Math.floor(c.x-r));x<Math.min(W-1,Math.ceil(c.x+r));x++){
+      if((x-c.x)**2+(y-c.y)**2>r*r)continue;
+      const i=(y*W+x)*4,v=Y(i);sy+=v;sg+=Math.abs(v-Y(i+4))+Math.abs(v-Y(i+W*4));n++;
+    }
+  return n>15?{y:sy/n,g:sg/n}:null;
 }
-function inPoly(pts,x,y){let ins=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];
-  if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)ins=!ins}return ins}
+function beardPatch(s,ref){
+  if(!s||!ref)return null;
+  const dark=s.y/ref.y,rough=(s.g+1)/(ref.g+1);
+  return (dark<0.72&&rough>1.3)||(dark<0.58&&rough>1.1)||(dark<0.88&&rough>1.8);
+}
 function detectBeard(video,f){
-  if(!D.settings.beard)return false;
+  const mode=D.settings.beardMode||"strict";if(mode==="off")return null;
   try{
     const P=f.landmarks.positions,box=f.detection.box;
-    const pad=box.width*0.15,bx=Math.max(0,box.x-pad),by=Math.max(0,box.y),bw=Math.min(video.videoWidth-bx,box.width+2*pad),bh=Math.min(video.videoHeight-by,box.height*1.15);
-    const W=160,s=W/bw,H=Math.max(20,Math.round(bh*s));
+    if(Math.hypot(P[36].x-P[45].x,P[36].y-P[45].y)<55)return null;      // too far: hair texture not visible
+    const faceW=Math.hypot(P[0].x-P[16].x,P[0].y-P[16].y);
+    if(Math.abs(P[30].x-(P[0].x+P[16].x)/2)>faceW*0.12)return null;     // head turned to the side
+    const pad=box.width*0.1,bx=Math.max(0,box.x-pad),by=Math.max(0,box.y),bw=Math.min(video.videoWidth-bx,box.width+2*pad),bh=Math.min(video.videoHeight-by,box.height*1.15);
+    const W=200,s=W/bw,H=Math.max(20,Math.round(bh*s));
     beardCanvas.width=W;beardCanvas.height=H;
     const ctx=beardCanvas.getContext("2d",{willReadFrequently:true});
     ctx.drawImage(video,bx,by,bw,bh,0,0,W,H);
     const img=ctx.getImageData(0,0,W,H).data;
     const q=(i)=>({x:(P[i].x-bx)*s,y:(P[i].y-by)*s});
-    const eye=Math.hypot(P[36].x-P[45].x,P[36].y-P[45].y)*s;
-    // chin + jaw below the lower lip
-    const chin=[5,6,7,8,9,10,11,54,55,56,57,58,59,48].map(q);
-    // moustache: between nose bottom and upper lip
-    const nb=q(33),ul=q(51),mr=eye*0.18,mc={x:(nb.x+ul.x)/2,y:(nb.y+ul.y)/2};
-    // reference: both cheeks, between jaw and nose
-    const ck=[[q(2),q(31)],[q(14),q(35)]].map(([a,b])=>({x:a.x*0.55+b.x*0.45,y:a.y*0.55+b.y*0.45})),cr=eye*0.14;
-    const cheek=regionStats(img,W,H,(x,y)=>ck.some(c=>(x-c.x)**2+(y-c.y)**2<cr*cr));
-    const chinS=regionStats(img,W,H,(x,y)=>inPoly(chin,x,y));
-    const must=regionStats(img,W,H,(x,y)=>Math.abs(x-mc.x)<mr*1.6&&Math.abs(y-mc.y)<mr*0.6);
-    if(!cheek||!chinS||cheek.y<25)return false;          // too dark to judge
-    const dark=chinS.y/cheek.y, rough=chinS.g/(cheek.g+1);
-    const mDark=must?must.y/cheek.y:1;
-    // darker than the cheeks, or clearly rougher (hair texture) — the second rule
-    // catches beards on darker skin, where hair is textured but not much darker
-    return (dark<0.80&&rough>1.25)||dark<0.68||(mDark<0.72&&dark<0.88)||(rough>1.5&&dark<0.90);
-  }catch{return false}
+    const L=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    const eye=dist(q(36),q(45));
+    // cheeks (reference), at nose height — untouched by beard or moustache
+    const cL=circleStats(img,W,H,L(q(2),q(31),0.45),eye*0.13),cR=circleStats(img,W,H,L(q(14),q(35),0.45),eye*0.13);
+    if(!cL||!cR||cL.y<35||cR.y<35)return null;                         // too dark to judge
+    const both={y:(cL.y+cR.y)/2,g:(cL.g+cR.g)/2};
+    // chin: middle of the area between lower lip and chin tip (away from lip and edge)
+    const chin=circleStats(img,W,H,L(q(57),q(8),0.5),dist(q(57),q(8))*0.24);
+    // jaw sides: between the jaw line and the mouth corners (inside the face)
+    const jL=circleStats(img,W,H,L(q(5),q(48),0.5),dist(q(5),q(48))*0.2);
+    const jR=circleStats(img,W,H,L(q(11),q(54),0.5),dist(q(11),q(54))*0.2);
+    const bc=beardPatch(chin,both),bl=beardPatch(jL,cL),br=beardPatch(jR,cR);
+    if(bc===null||bl===null||br===null)return null;
+    return mode==="normal"?(bc&&(bl||br)):(bc&&bl&&br);
+  }catch{return null}
 }
 async function scanLoop(){
   const v=$("scanVideo"),cv=$("scanCanvas");
@@ -374,7 +384,9 @@ async function scanLoop(){
     if(!cand||cand.id!==p.id)cand={id:p.id,n:0};
     cand.n++;cand.last=Date.now();
     draw(cv,v,f,"#3fdc8a");
-    if(cand.n>=2){checkIn(p,detectBeard(v,f));resetCand();setPrompt("")}
+    (cand.bv=cand.bv||[]).push(detectBeard(v,f));
+    // beard only if BOTH frames clearly say beard (any "unsure" frame = no beard)
+    if(cand.n>=2){checkIn(p,cand.bv.length>=2&&cand.bv.every(b=>b===true));resetCand();setPrompt("")}
     else setPrompt(t("hold"));
     await sleep(60);
   }
@@ -464,11 +476,11 @@ function renderPeople(){
 }
 function renderSettings(){
   $("setCutoff").value=D.settings.cutoff;$("setStrict").value=String(D.settings.threshold);
-  $("setSound").checked=D.settings.sound;$("setBeard").checked=D.settings.beard!==false;$("setPin").value="";
+  $("setSound").checked=D.settings.sound;$("setBeard").value=D.settings.beardMode||(D.settings.beard===false?"off":"strict");$("setPin").value="";
 }
 $("saveSet").onclick=async()=>{
   D.settings.cutoff=$("setCutoff").value||"08:15";D.settings.threshold=+$("setStrict").value;
-  D.settings.sound=$("setSound").checked;D.settings.beard=$("setBeard").checked;
+  D.settings.sound=$("setSound").checked;D.settings.beardMode=$("setBeard").value;
   const pin=$("setPin").value.trim();if(pin)D.settings.pinHash=await sha(pin);
   save();$("saveSet").textContent=t("saved");setTimeout(()=>$("saveSet").textContent=t("save"),1500);
 };

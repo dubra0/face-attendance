@@ -41,6 +41,7 @@ label{display:grid;gap:4px;color:var(--muted);font-size:14px}
 .result .big{font-size:clamp(34px,8vw,60px);font-weight:800;line-height:1.1}
 .result .name{font-size:clamp(24px,6vw,40px);font-weight:700;margin:8px 0}
 .result .time{font-size:clamp(28px,7vw,48px);font-weight:800;direction:ltr}
+.result .beard{display:inline-block;margin-top:12px;padding:6px 18px;border-radius:999px;background:#fff;color:#1d2430;font-size:clamp(20px,5vw,30px);font-weight:800}
 .check{width:96px;height:96px;margin:0 auto 8px}
 .loading{position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:20px;background:#0b0f14}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
@@ -107,7 +108,7 @@ th{color:var(--muted);font-size:13px}
       <button class="btn sec" id="csvBtn" type="button" data-t="export"></button>
     </div>
     <div class="stats" id="stats"></div>
-    <div class="card"><table><thead><tr><th data-t="name"></th><th data-t="group"></th><th data-t="time"></th><th data-t="status"></th></tr></thead><tbody id="dayBody"></tbody></table></div>
+    <div class="card"><table><thead><tr><th data-t="name"></th><th data-t="group"></th><th data-t="time"></th><th data-t="status"></th><th data-t="beard_col"></th></tr></thead><tbody id="dayBody"></tbody></table></div>
   </section>
 
   <!-- ================= PEOPLE ================= -->
@@ -122,6 +123,7 @@ th{color:var(--muted);font-size:13px}
       <label><span data-t="strictness"></span>
         <select id="setStrict"><option value="0.42" data-t="strict_high"></option><option value="0.48" data-t="strict_mid"></option><option value="0.54" data-t="strict_low"></option></select></label>
       <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setSound" style="width:24px;min-height:24px"><span data-t="sound_opt"></span></label>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setBeard" style="width:24px;min-height:24px"><span data-t="beard_opt"></span></label>
       <label><span data-t="pin_set"></span><input type="password" inputmode="numeric" id="setPin" maxlength="8" placeholder="••••"></label>
       <button class="btn" id="saveSet" type="button" data-t="save"></button>
       <p class="muted" data-t="privacy"></p>
@@ -157,6 +159,7 @@ const TX={
   cutoff:"کۆتا کاتی هاتن (دوای ئەمە = درەنگ)",strictness:"وردی ناسینەوە",
   strict_high:"زۆر ورد (هەڵەی کەمتر)",strict_mid:"مامناوەند (پێشنیارکراو)",strict_low:"نەرم (ئاسانتر دەناسێتەوە)",
   liveness_opt:"پشکنینی زیندوویی (چاو نوقاندن یان جووڵەی سەر — ڕێگری لە وێنە)",sound_opt:"دەنگی تەواوبوون",
+  beard:"ڕیشی هەیە",beard_col:"ڕیش",beard_opt:"دۆزینەوەی ڕیش (تاقیکاری — لەوانەیە هەندێک جار هەڵە بکات)",
   pin_set:"PIN بۆ پاراستنی ڕێکخستن و لیستەکان (بەتاڵ = بێ PIN)",pin_ask:"PIN بنووسە",pin_wrong:"PIN هەڵەیە",
   save:"پاشەکەوتکردن",saved:"پاشەکەوت کرا",
   privacy:"هەموو زانیارییەکان تەنها لەسەر ئەم ئامێرە هەڵدەگیرێن و بۆ هیچ شوێنێک نانێردرێن. وێنەی ڕوخسار هەڵناگیرێت — تەنها کۆدی ژمارەیی ڕوخسار.",
@@ -182,6 +185,7 @@ const TX={
   cutoff:"Check-in cutoff (after this = late)",strictness:"Recognition strictness",
   strict_high:"Strict (fewest mistakes)",strict_mid:"Balanced (recommended)",strict_low:"Relaxed (recognises more easily)",
   liveness_opt:"Liveness check (blink or head movement — blocks photos)",sound_opt:"Success sound",
+  beard:"Has a beard",beard_col:"Beard",beard_opt:"Beard detection (experimental — may sometimes be wrong)",
   pin_set:"PIN to protect settings and lists (empty = no PIN)",pin_ask:"Enter PIN",pin_wrong:"Wrong PIN",
   save:"Save",saved:"Saved",
   privacy:"All data stays on this device only and is never sent anywhere. No face photos are stored — only numeric face codes.",
@@ -194,7 +198,7 @@ const $=(id)=>document.getElementById(id);
 
 // ---------------- storage (this device only) ----------------
 const KEY="faceAttendance.v1";
-let D={people:[],logs:{},settings:{cutoff:"08:15",threshold:0.48,liveness:true,sound:true,pinHash:""},lang:"ckb"};
+let D={people:[],logs:{},settings:{cutoff:"08:15",threshold:0.48,liveness:true,sound:true,beard:true,pinHash:""},lang:"ckb"};
 function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x,settings:{...D.settings,...x.settings}}}catch{}lang=D.lang||"ckb"}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert("Storage full / تۆمارکردن سەرنەکەوت")}}
 const pad=(n)=>String(n).padStart(2,"0");
@@ -281,15 +285,63 @@ function showResult(kind,lines,ms=3500){
 // The scan loop hides the result itself once its time is up, so scanning always
 // continues for the next person without anyone touching the screen.
 function hideResultIfDone(){const el=$("scanResult");if(el.classList.contains("show")&&Date.now()>=resultUntil){el.className="result";setPrompt(t("stand"))}}
-function checkIn(p){
+function checkIn(p,beard){
   const now=new Date(),k=dayKey(now);D.logs[k]=D.logs[k]||[];
   const prev=D.logs[k].find(x=>x.id===p.id);
   cooldown[p.id]=Date.now()+15000;
-  if(prev){beep(true);showResult("info",[["big",t("already")],["name",p.name],["time",`${t("at")} ${prev.t}`]],2000);return}
+  const beardLine=beard?[["beard",t("beard")]]:[];
+  if(prev){beep(true);showResult("info",[["big",t("already")],["name",p.name],["time",`${t("at")} ${prev.t}`],...beardLine],2000);return}
   const [ch,cm]=D.settings.cutoff.split(":").map(Number);
   const late=now.getHours()*60+now.getMinutes()>ch*60+cm;
-  D.logs[k].push({id:p.id,t:hhmm(now),late});save();beep(true);
-  showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`]],2500);
+  D.logs[k].push({id:p.id,t:hhmm(now),late,beard:!!beard});save();beep(true);
+  showResult(late?"late":"ok",[["big",t(late?"late_done":"done")],["name",p.name],["time",`${t("at")} ${hhmm(now)}`],...beardLine],2500);
+}
+
+// ---------------- beard detection (experimental heuristic) ----------------
+// face-api has no beard model, so this compares the chin/jaw area and the upper lip
+// with the person's own cheeks: a beard makes the lower face darker and more textured
+// than the cheeks. Comparing with the same face's cheeks works across skin tones,
+// but strong shadows, a dark scarf or low light can still cause mistakes.
+const beardCanvas=document.createElement("canvas");
+function regionStats(img,W,H,inside){
+  let n=0,sy=0,sg=0;
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+    if(!inside(x,y))continue;
+    const i=(y*W+x)*4,Y=(p)=>0.299*img[p]+0.587*img[p+1]+0.114*img[p+2];
+    const c=Y(i);sy+=c;sg+=Math.abs(c-Y(i+4))+Math.abs(c-Y(i+W*4));n++;
+  }
+  return n>20?{y:sy/n,g:sg/n}:null;
+}
+function inPoly(pts,x,y){let ins=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];
+  if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)ins=!ins}return ins}
+function detectBeard(video,f){
+  if(!D.settings.beard)return false;
+  try{
+    const P=f.landmarks.positions,box=f.detection.box;
+    const pad=box.width*0.15,bx=Math.max(0,box.x-pad),by=Math.max(0,box.y),bw=Math.min(video.videoWidth-bx,box.width+2*pad),bh=Math.min(video.videoHeight-by,box.height*1.15);
+    const W=160,s=W/bw,H=Math.max(20,Math.round(bh*s));
+    beardCanvas.width=W;beardCanvas.height=H;
+    const ctx=beardCanvas.getContext("2d",{willReadFrequently:true});
+    ctx.drawImage(video,bx,by,bw,bh,0,0,W,H);
+    const img=ctx.getImageData(0,0,W,H).data;
+    const q=(i)=>({x:(P[i].x-bx)*s,y:(P[i].y-by)*s});
+    const eye=Math.hypot(P[36].x-P[45].x,P[36].y-P[45].y)*s;
+    // chin + jaw below the lower lip
+    const chin=[5,6,7,8,9,10,11,54,55,56,57,58,59,48].map(q);
+    // moustache: between nose bottom and upper lip
+    const nb=q(33),ul=q(51),mr=eye*0.18,mc={x:(nb.x+ul.x)/2,y:(nb.y+ul.y)/2};
+    // reference: both cheeks, between jaw and nose
+    const ck=[[q(2),q(31)],[q(14),q(35)]].map(([a,b])=>({x:a.x*0.55+b.x*0.45,y:a.y*0.55+b.y*0.45})),cr=eye*0.14;
+    const cheek=regionStats(img,W,H,(x,y)=>ck.some(c=>(x-c.x)**2+(y-c.y)**2<cr*cr));
+    const chinS=regionStats(img,W,H,(x,y)=>inPoly(chin,x,y));
+    const must=regionStats(img,W,H,(x,y)=>Math.abs(x-mc.x)<mr*1.6&&Math.abs(y-mc.y)<mr*0.6);
+    if(!cheek||!chinS||cheek.y<25)return false;          // too dark to judge
+    const dark=chinS.y/cheek.y, rough=chinS.g/(cheek.g+1);
+    const mDark=must?must.y/cheek.y:1;
+    // darker than the cheeks, or clearly rougher (hair texture) — the second rule
+    // catches beards on darker skin, where hair is textured but not much darker
+    return (dark<0.80&&rough>1.25)||dark<0.68||(mDark<0.72&&dark<0.88)||(rough>1.5&&dark<0.90);
+  }catch{return false}
 }
 async function scanLoop(){
   const v=$("scanVideo"),cv=$("scanCanvas");
@@ -322,7 +374,7 @@ async function scanLoop(){
     if(!cand||cand.id!==p.id)cand={id:p.id,n:0};
     cand.n++;cand.last=Date.now();
     draw(cv,v,f,"#3fdc8a");
-    if(cand.n>=2){checkIn(p);resetCand();setPrompt("")}
+    if(cand.n>=2){checkIn(p,detectBeard(v,f));resetCand();setPrompt("")}
     else setPrompt(t("hold"));
     await sleep(60);
   }
@@ -396,10 +448,11 @@ function renderDay(){
   const cls={present:"b-ok",late:"b-late",absent:"b-bad",waiting:"b-wait"};
   $("dayBody").replaceChildren(...rows.map(r=>{const tr=document.createElement("tr");
     [r.p.name,r.p.group||"—",r.l?r.l.t:"—"].forEach((x,i)=>{const td=document.createElement("td");td.textContent=x;if(i===2)td.className="ltr";tr.append(td)});
-    const td=document.createElement("td");const s=document.createElement("span");s.className=`badge ${cls[r.st]}`;s.textContent=t(r.st);td.append(s);tr.append(td);return tr}));
+    const td=document.createElement("td");const s=document.createElement("span");s.className=`badge ${cls[r.st]}`;s.textContent=t(r.st);td.append(s);tr.append(td);
+    const tb=document.createElement("td");tb.textContent=r.l&&r.l.beard?t("beard"):"—";tr.append(tb);return tr}));
   $("csvBtn").onclick=()=>{
     const esc=(x)=>`"${String(x).replace(/"/g,'""')}"`;
-    const csv="﻿"+[[t("name"),t("group"),t("time"),t("status")].map(esc).join(","),...rows.map(r=>[r.p.name,r.p.group,r.l?r.l.t:"",t(r.st)].map(esc).join(","))].join("\r\n");
+    const csv="﻿"+[[t("name"),t("group"),t("time"),t("status"),t("beard_col")].map(esc).join(","),...rows.map(r=>[r.p.name,r.p.group,r.l?r.l.t:"",t(r.st),r.l&&r.l.beard?t("beard"):""].map(esc).join(","))].join("\r\n");
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=`attendance-${k}.csv`;a.click();
   };
 }
@@ -411,11 +464,11 @@ function renderPeople(){
 }
 function renderSettings(){
   $("setCutoff").value=D.settings.cutoff;$("setStrict").value=String(D.settings.threshold);
-  $("setSound").checked=D.settings.sound;$("setPin").value="";
+  $("setSound").checked=D.settings.sound;$("setBeard").checked=D.settings.beard!==false;$("setPin").value="";
 }
 $("saveSet").onclick=async()=>{
   D.settings.cutoff=$("setCutoff").value||"08:15";D.settings.threshold=+$("setStrict").value;
-  D.settings.sound=$("setSound").checked;
+  D.settings.sound=$("setSound").checked;D.settings.beard=$("setBeard").checked;
   const pin=$("setPin").value.trim();if(pin)D.settings.pinHash=await sha(pin);
   save();$("saveSet").textContent=t("saved");setTimeout(()=>$("saveSet").textContent=t("save"),1500);
 };

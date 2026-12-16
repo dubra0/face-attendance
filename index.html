@@ -121,7 +121,6 @@ th{color:var(--muted);font-size:13px}
       <label><span data-t="cutoff"></span><input type="time" id="setCutoff"></label>
       <label><span data-t="strictness"></span>
         <select id="setStrict"><option value="0.42" data-t="strict_high"></option><option value="0.48" data-t="strict_mid"></option><option value="0.54" data-t="strict_low"></option></select></label>
-      <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setLive" style="width:24px;min-height:24px"><span data-t="liveness_opt"></span></label>
       <label style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="setSound" style="width:24px;min-height:24px"><span data-t="sound_opt"></span></label>
       <label><span data-t="pin_set"></span><input type="password" inputmode="numeric" id="setPin" maxlength="8" placeholder="••••"></label>
       <button class="btn" id="saveSet" type="button" data-t="save"></button>
@@ -310,18 +309,13 @@ async function scanLoop(){
     }
     const p=m.person;
     if(cooldown[p.id]&&Date.now()<cooldown[p.id]){draw(cv,v,f,"#3fdc8a");await sleep(300);continue}
-    if(!cand||cand.id!==p.id)cand={id:p.id,n:0,first:Date.now(),open:false,blink:false,ymin:9,ymax:-9};
+    // Recognised in 2 consecutive frames → done immediately (no blink / head-move step).
+    if(!cand||cand.id!==p.id)cand={id:p.id,n:0};
     cand.n++;cand.last=Date.now();
-    if(c.ear>0.27)cand.open=true;
-    if(cand.open&&c.ear<0.21)cand.blink=true;
-    cand.ymin=Math.min(cand.ymin,c.yaw);cand.ymax=Math.max(cand.ymax,c.yaw);
-    const moved=cand.ymax-cand.ymin>0.14;
     draw(cv,v,f,"#3fdc8a");
-    const live=!D.settings.liveness||cand.blink||moved;
-    if(cand.n>=3&&live){checkIn(p);resetCand();setPrompt("")}
-    else if(D.settings.liveness&&Date.now()-cand.first>9000){showResult("bad",[["big","!"],["name",t("spoof_wait")]],2500);beep(false);resetCand()}
-    else setPrompt(t("hello",{name:p.name}));
-    await sleep(80);
+    if(cand.n>=2){checkIn(p);resetCand();setPrompt("")}
+    else setPrompt(t("hold"));
+    await sleep(60);
   }
 }
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
@@ -408,11 +402,11 @@ function renderPeople(){
 }
 function renderSettings(){
   $("setCutoff").value=D.settings.cutoff;$("setStrict").value=String(D.settings.threshold);
-  $("setLive").checked=D.settings.liveness;$("setSound").checked=D.settings.sound;$("setPin").value="";
+  $("setSound").checked=D.settings.sound;$("setPin").value="";
 }
 $("saveSet").onclick=async()=>{
   D.settings.cutoff=$("setCutoff").value||"08:15";D.settings.threshold=+$("setStrict").value;
-  D.settings.liveness=$("setLive").checked;D.settings.sound=$("setSound").checked;
+  D.settings.sound=$("setSound").checked;
   const pin=$("setPin").value.trim();if(pin)D.settings.pinHash=await sha(pin);
   save();$("saveSet").textContent=t("saved");setTimeout(()=>$("saveSet").textContent=t("save"),1500);
 };
